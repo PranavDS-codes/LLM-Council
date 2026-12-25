@@ -67,7 +67,7 @@ test('mergePersistedCouncilState derives a safe active phase for legacy sessions
 
   assert.equal(merged.theme, 'light');
   assert.equal(merged.currentSessionId, 'session-1');
-  assert.equal(merged.settings.apiKey, '');
+  assert.equal(merged.settings.apiKey, 'demo-key');
   assert.deepEqual(merged.settings.modelOverrides, { critic: 'critic/model' });
   assert.equal(merged.sessions[0]?.activePhase, 4);
   assert.equal(merged.sessions[0]?.status, 'completed');
@@ -131,4 +131,10 @@ test('saved agents pointing at a retired model move to auto', () => {
   }, currentState);
 
   assert.equal(merged.agentRegistry[0]?.model, 'auto');
+});
+
+test('a saved NVIDIA key survives a reload', () => {
+  const merged = mergePersistedCouncilState({ settings: { apiKey: 'nvapi-saved-key', modelOverrides: {} } }, currentState);
+
+  assert.equal(merged.settings.apiKey, 'nvapi-saved-key');
 });

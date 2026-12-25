@@ -48,6 +48,11 @@ function sanitizeNvidiaModelOverrides(value: unknown): Record<string, string> {
   );
 }
 
+// OpenRouter keys saved before the NIM migration cannot authenticate with NVIDIA.
+function sanitizeApiKey(value: unknown): string {
+  return typeof value === 'string' && !value.startsWith('sk-or-') ? value : '';
+}
+
 function sanitizeAgentRegistry(value: unknown, legacyModels: Record<string, string>): AgentRegistryEntry[] {
   if (!Array.isArray(value)) {
     return LEGACY_AGENT_REGISTRY.map((agent, index) => ({
@@ -312,8 +317,7 @@ export function mergePersistedCouncilState<T extends MergeableCouncilState>(
         ? raw.currentSessionId
         : currentState.currentSessionId,
     settings: {
-      // Keys saved before the NIM migration cannot authenticate with NVIDIA.
-      apiKey: '',
+      apiKey: sanitizeApiKey(rawSettings.apiKey),
       modelOverrides: sanitizePhaseModelOverrides(rawSettings.modelOverrides),
     },
     agentRegistry,

@@ -15,6 +15,7 @@ import type {
   FinalizerThinkingDoneEvent,
   FinalizerThinkingEvent,
   FollowUpChatEvent,
+  FollowUpModel,
   ChatDoneEvent,
   ChatErrorEvent,
   ChatStartEvent,
@@ -262,16 +263,17 @@ export interface ParsedFollowUpSseResult {
 
 function normalizeFollowUpEvent(type: string, payload: Record<string, unknown>): FollowUpChatEvent | null {
   const model = payload.model;
-  const supportedModel = model === 'openai/gpt-oss-20b' || model === 'openai/gpt-oss-120b';
+  const supportedModels: unknown[] = ['auto', 'poolside/laguna-xs-2.1', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3.5-super-vl-120b-a12b'];
+  const supportedModel = supportedModels.includes(model);
   switch (type) {
     case 'chat_start':
-      return supportedModel ? { type, model } satisfies ChatStartEvent : null;
+      return supportedModel ? { type, model: model as FollowUpModel } satisfies ChatStartEvent : null;
     case 'chat_reasoning_chunk':
       return typeof payload.chunk === 'string' ? { type, chunk: payload.chunk } : null;
     case 'chat_content_chunk':
       return typeof payload.chunk === 'string' ? { type, chunk: payload.chunk } : null;
     case 'chat_done':
-      return supportedModel ? { type, model, usage: toUsage(payload.usage) } satisfies ChatDoneEvent : null;
+      return supportedModel ? { type, model: model as FollowUpModel, usage: toUsage(payload.usage) } satisfies ChatDoneEvent : null;
     case 'chat_error':
       return { type, message: String(payload.message || 'Follow-up chat stream failed.'), recoverable: payload.recoverable !== false } satisfies ChatErrorEvent;
     default:

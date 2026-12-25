@@ -9,8 +9,10 @@ import { useCouncilStore } from '@/store/councilStore';
 import type { FollowUpModel } from '@/store/types';
 
 const MODEL_OPTIONS: { value: FollowUpModel; label: string }[] = [
-  { value: 'openai/gpt-oss-20b', label: 'GPT-OSS-20B' },
-  { value: 'openai/gpt-oss-120b', label: 'GPT-OSS-120B' },
+  { value: 'auto', label: 'Auto (fastest)' },
+  { value: 'poolside/laguna-xs-2.1', label: 'Laguna XS 2.1' },
+  { value: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', label: 'Nemotron Nano Omni' },
+  { value: 'nvidia/nemotron-3.5-super-vl-120b-a12b', label: 'Nemotron Super VL' },
 ];
 
 export function PhaseFollowUpChat() {

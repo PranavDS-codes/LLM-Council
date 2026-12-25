@@ -7,11 +7,11 @@ from typing import Any, AsyncIterator, Literal, Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from openai import APIStatusError, OpenAIError
+from openai import APIConnectionError, APIStatusError, OpenAIError
 from pydantic import BaseModel, Field, model_validator
 
 from .llm_client import LLMClient
-from .settings import DEFAULT_MODEL_MAP, PERSONA, get_settings
+from .settings import AUTO_MODEL, DEFAULT_MODEL_MAP, PERSONA, RACE_MODELS, RETIRED_MODELS, get_settings
 from .tracer import WorkflowTracer
 from .workflow import CouncilWorkflow, WorkflowRequest
 
@@ -67,7 +67,7 @@ class CheckCredentialsRequest(BaseModel):
     api_key: str
 
 
-FOLLOW_UP_MODELS = {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
+FOLLOW_UP_MODELS = {AUTO_MODEL, *RACE_MODELS, *RETIRED_MODELS}
 
 
 class FollowUpMessageRequest(BaseModel):
@@ -84,7 +84,7 @@ class FollowUpChatRequest(BaseModel):
     @model_validator(mode="after")
     def validate_conversation(self) -> "FollowUpChatRequest":
         if self.model not in FOLLOW_UP_MODELS:
-            raise ValueError("Follow-up chat supports only openai/gpt-oss-20b and openai/gpt-oss-120b")
+            raise ValueError("Unsupported follow-up chat model")
         if not self.messages or self.messages[-1].role != "user":
             raise ValueError("Follow-up chat must end with a user message")
         expected_role = "user"
@@ -185,7 +185,7 @@ async def stream_follow_up_chat(request: FollowUpChatRequest) -> AsyncIterator[s
                 yield format_sse("chat_content_chunk", {"chunk": update.delta})
             if update.usage is not None:
                 usage = update.usage
-                yield format_sse("chat_done", {"model": request.model, "usage": update.usage})
+                yield format_sse("chat_done", {"model": update.model or request.model, "usage": update.usage})
     except asyncio.CancelledError:
         chat_trace.finish(outputs={"visible_output": content}, usage=usage, error="Follow-up chat cancelled")
         tracer.finish_root(error="Follow-up chat cancelled", usage=usage)
@@ -199,6 +199,17 @@ async def stream_follow_up_chat(request: FollowUpChatRequest) -> AsyncIterator[s
         tracer.finish_root(outputs={"visible_output": content}, usage=usage)
     finally:
         tracer.finalize()
+
+
+def provider_error_detail(exc: APIStatusError, body: Any) -> str:
+    """NVIDIA returns either an OpenAI-style error object or a problem+json detail."""
+    if isinstance(body, dict):
+        error = body.get("error")
+        if isinstance(error, dict) and error.get("message"):
+            return str(error["message"])
+        if body.get("detail"):
+            return str(body["detail"])
+    return str(exc)
 
 
 @app.get("/health")
@@ -251,16 +262,17 @@ async def check_model(request: CheckModelRequest) -> dict[str, Any]:
         client = LLMClient(api_key=request.api_key, settings=settings)
         await client.check_connection(request.model_id)
         return {"valid": True, "message": "Model verified"}
+    except APIStatusError as exc:
+        status = exc.status_code or 400
+        detail = provider_error_detail(exc, exc.body)
+        raise HTTPException(status_code=status, detail=detail) from exc
+    except APIConnectionError as exc:
+        raise HTTPException(status_code=502, detail="Could not reach NVIDIA NIM. Try again shortly.") from exc
     except OpenAIError as exc:
         raise HTTPException(
             status_code=503,
             detail="NVIDIA credentials are not configured on the server. Add NVIDIA_API_KEY in Render or provide a custom key in Config.",
         ) from exc
-    except APIStatusError as exc:
-        status = exc.status_code or 400
-        error_body = exc.body or {}
-        detail = error_body.get("error", {}).get("message", str(exc))
-        raise HTTPException(status_code=status, detail=detail) from exc
     except Exception as exc:  # pragma: no cover - defensive API boundary
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -276,13 +288,14 @@ async def check_credentials(request: CheckCredentialsRequest) -> dict[str, Any]:
         client = LLMClient(api_key=request.api_key, settings=settings)
         await client.check_connection(test_model)
         return {"valid": True, "message": "Credentials verified"}
-    except OpenAIError as exc:
-        raise HTTPException(status_code=503, detail="Unable to initialize the NVIDIA client with this API key") from exc
     except APIStatusError as exc:
         status = exc.status_code or 400
-        error_body = exc.body or {}
-        detail = error_body.get("error", {}).get("message", str(exc))
+        detail = provider_error_detail(exc, exc.body)
         raise HTTPException(status_code=status, detail=detail) from exc
+    except APIConnectionError as exc:
+        raise HTTPException(status_code=502, detail="Could not reach NVIDIA NIM. Try again shortly.") from exc
+    except OpenAIError as exc:
+        raise HTTPException(status_code=503, detail="Unable to initialize the NVIDIA client with this API key") from exc
     except Exception as exc:  # pragma: no cover - defensive API boundary
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 

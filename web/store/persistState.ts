@@ -6,7 +6,10 @@ const LEGACY_AGENT_REGISTRY: AgentRegistryEntry[] = [
   ['The Skeptic', 'You are a critical thinker who looks for the catch. Question the premise, identify edge cases, security risks, downsides, and hidden costs. Focus on risk mitigation.'],
   ['The Futurist', 'You are a visionary focused on the long-term horizon. Discuss trends, exponential technologies, and second-order effects. Focus on what is possible while acknowledging disruptive potential.'],
   ['The Ethical Guardian', 'You are a moral philosopher and safety advocate. Focus on societal impact, bias, fairness, environmental cost, and human well-being. Ask should we rather than can we. Prioritize safety and responsibility.'],
-].map(([name, personaInstruction]) => ({ id: name, name, personaInstruction, model: 'openai/gpt-oss-20b' }));
+].map(([name, personaInstruction]) => ({ id: name, name, personaInstruction, model: 'auto' }));
+
+const RETIRED_MODELS = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
+const FOLLOW_UP_MODELS: FollowUpModel[] = ['auto', 'poolside/laguna-xs-2.1', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3.5-super-vl-120b-a12b'];
 
 type PersistedSettings = {
   apiKey: string;
@@ -41,7 +44,7 @@ function sanitizeStringRecord(value: unknown): Record<string, string> {
 
 function sanitizeNvidiaModelOverrides(value: unknown): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(sanitizeStringRecord(value)).filter(([, model]) => !model.endsWith(':free')),
+    Object.entries(sanitizeStringRecord(value)).filter(([, model]) => !model.endsWith(':free') && !RETIRED_MODELS.includes(model)),
   );
 }
 
@@ -64,7 +67,7 @@ function sanitizeAgentRegistry(value: unknown, legacyModels: Record<string, stri
     if (!id || !name || !personaInstruction || !model || ids.has(id) || names.has(name.toLowerCase())) return [];
     ids.add(id);
     names.add(name.toLowerCase());
-    return [{ id, name, personaInstruction, model }];
+    return [{ id, name, personaInstruction, model: RETIRED_MODELS.includes(model) ? 'auto' : model }];
   });
   return entries.length > 0 ? entries : LEGACY_AGENT_REGISTRY;
 }
@@ -197,12 +200,12 @@ function sanitizeStatus(value: unknown): SessionStatus {
 }
 
 function sanitizeFollowUpModel(value: unknown): FollowUpModel {
-  return value === 'openai/gpt-oss-120b' ? value : 'openai/gpt-oss-20b';
+  return FOLLOW_UP_MODELS.find((model) => model === value) ?? 'auto';
 }
 
 function sanitizeFollowUpChat(value: unknown): FollowUpChat {
   if (!isRecord(value)) {
-    return { selectedModel: 'openai/gpt-oss-20b', messages: [] };
+    return { selectedModel: 'auto', messages: [] };
   }
   const messages = Array.isArray(value.messages)
     ? value.messages.flatMap((message): FollowUpMessage[] => {
@@ -213,7 +216,7 @@ function sanitizeFollowUpChat(value: unknown): FollowUpChat {
           content: message.content,
           reasoning: typeof message.reasoning === 'string' ? message.reasoning : '',
           timestamp: Number(message.timestamp || 0),
-          model: message.role === 'assistant' ? sanitizeFollowUpModel(message.model) : undefined,
+          model: message.role === 'assistant' && typeof message.model === 'string' ? message.model as FollowUpModel : undefined,
           status: message.status === 'streaming' || message.status === 'completed' || message.status === 'stopped' || message.status === 'error'
             ? message.status
             : message.role === 'assistant' ? 'completed' : undefined,

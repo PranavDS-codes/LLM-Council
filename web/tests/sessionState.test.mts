@@ -60,9 +60,9 @@ test('live phase buffers preserve generator tabs and structured progress', () =>
   session = applyCouncilEvent(session, { type: 'generator_chunk', agent: 'The Academic', chunk: 'Academic ' });
   session = applyCouncilEvent(session, { type: 'generator_chunk', agent: 'The Skeptic', chunk: 'Skeptic ' });
   session = applyCouncilEvent(session, { type: 'generator_chunk', agent: 'The Academic', chunk: 'draft' });
-  session = applyCouncilEvent(session, { type: 'critic_start', model: 'openai/gpt-oss-120b', batch: 1, total_batches: 2 });
+  session = applyCouncilEvent(session, { type: 'critic_start', model: 'poolside/laguna-xs-2.1', batch: 1, total_batches: 2 });
   session = applyCouncilEvent(session, { type: 'critic_chunk', chunk: '{"scores":' });
-  session = applyCouncilEvent(session, { type: 'architect_start', model: 'openai/gpt-oss-120b' });
+  session = applyCouncilEvent(session, { type: 'architect_start', model: 'poolside/laguna-xs-2.1' });
   session = applyCouncilEvent(session, { type: 'architect_chunk', chunk: '{"structure":' });
 
   assert.equal(session.generatorStreams['The Academic'], 'Academic draft');
@@ -74,7 +74,7 @@ test('live phase buffers preserve generator tabs and structured progress', () =>
 
 test('critic thinking remains live only until its critic batch completes', () => {
   let session = createSession('thinking', 'Review this', agents);
-  session = applyCouncilEvent(session, { type: 'critic_start', model: 'openai/gpt-oss-120b', batch: 1, total_batches: 2 });
+  session = applyCouncilEvent(session, { type: 'critic_start', model: 'poolside/laguna-xs-2.1', batch: 1, total_batches: 2 });
   session = applyCouncilEvent(session, { type: 'critic_thinking', batch: 1, chunk: 'Assessing accuracy.' });
   assert.equal(session.criticThinking[1], 'Assessing accuracy.');
   session = applyCouncilEvent(session, { type: 'critic_thinking_done', batch: 1 });
@@ -101,16 +101,16 @@ test('follow-up chat keeps reasoning, answer, and usage in the session', () => {
   session.finalizerText = 'Final report';
   session.followUpChat.messages = [
     { id: 'user', role: 'user', content: 'Explain this', reasoning: '', timestamp: 1 },
-    { id: 'assistant', role: 'assistant', content: '', reasoning: '', timestamp: 2, model: 'openai/gpt-oss-20b', status: 'streaming' },
+    { id: 'assistant', role: 'assistant', content: '', reasoning: '', timestamp: 2, model: 'auto', status: 'streaming' },
   ];
   session = applyFollowUpChatEvent(session, { type: 'chat_reasoning_chunk', chunk: 'Checking ' });
   session = applyFollowUpChatEvent(session, { type: 'chat_content_chunk', chunk: 'Here is why.' });
-  session = applyFollowUpChatEvent(session, { type: 'chat_done', model: 'openai/gpt-oss-120b', usage: { prompt: 4, completion: 5, total: 9 } });
+  session = applyFollowUpChatEvent(session, { type: 'chat_done', model: 'poolside/laguna-xs-2.1', usage: { prompt: 4, completion: 5, total: 9 } });
 
   const reply = session.followUpChat.messages[1];
   assert.equal(reply.reasoning, 'Checking ');
   assert.equal(reply.content, 'Here is why.');
-  assert.equal(reply.model, 'openai/gpt-oss-120b');
+  assert.equal(reply.model, 'poolside/laguna-xs-2.1');
   assert.equal(reply.usage?.total, 9);
 
   session.followUpChat.messages.push({ id: 'stopped', role: 'assistant', content: '', reasoning: '', timestamp: 3, status: 'streaming' });

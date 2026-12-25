@@ -7,7 +7,7 @@ from typing import AsyncIterator, Optional, Any
 
 from openai import AsyncOpenAI, APIStatusError
 
-from .settings import DEFAULT_MODEL_MAP, Settings, get_settings
+from .settings import DEFAULT_MODEL_MAP, RACE_MODELS, Settings, get_settings, is_race_model
 
 UsageDict = dict[str, int]
 
@@ -123,8 +123,121 @@ class LLMClient:
         first_response_timeout_seconds: float | None = None,
     ) -> AsyncIterator[StreamUpdate]:
         """Shared NVIDIA stream implementation for council work and follow-up chat."""
+        options = {
+            "schema": schema,
+            "reasoning_effort": reasoning_effort,
+            "include_reasoning": include_reasoning,
+            "first_response_timeout_seconds": first_response_timeout_seconds,
+        }
+        if is_race_model(model):
+            updates = self._race_streams(messages, **options)
+        else:
+            updates = self._stream_model(messages, model=model, **options)
+        try:
+            async for update in updates:
+                yield update
+        finally:
+            await updates.aclose()
 
-        target_model = model if model else DEFAULT_MODEL_MAP["generator_1"]
+    async def _race_streams(
+        self,
+        messages: list[dict[str, str]],
+        schema: Optional[Any] = None,
+        **options: Any,
+    ) -> AsyncIterator[StreamUpdate]:
+        """Run every race model at once, keep one answer and cancel the rest.
+
+        Prose is won by the first visible token, so it still streams live. Structured
+        calls are won by the first complete response that validates against the schema.
+        """
+        queue: asyncio.Queue[tuple[str, str, Any]] = asyncio.Queue()
+
+        async def pump(candidate: str) -> None:
+            try:
+                async for update in self._stream_model(messages, model=candidate, schema=schema, **options):
+                    await queue.put((candidate, "update", update))
+                await queue.put((candidate, "end", None))
+            except Exception as exc:
+                await queue.put((candidate, "error", exc))
+
+        tasks = {candidate: asyncio.create_task(pump(candidate)) for candidate in RACE_MODELS}
+        buffers: dict[str, list[StreamUpdate]] = {candidate: [] for candidate in RACE_MODELS}
+        failures: dict[str, str] = {}
+        unusable: list[StreamUpdate] = []
+        winner: str | None = None
+
+        def cancel_others(keep: str) -> None:
+            for name, task in tasks.items():
+                if name != keep:
+                    task.cancel()
+
+        try:
+            while True:
+                candidate, kind, payload = await queue.get()
+                if winner is not None:
+                    if candidate != winner:
+                        continue
+                    if kind == "error":
+                        raise payload
+                    if kind == "end":
+                        return
+                    yield payload
+                    continue
+
+                if kind == "error":
+                    failures[candidate] = str(payload)
+                elif kind == "update":
+                    buffers[candidate].append(payload)
+                    if schema is None and payload.delta.strip():
+                        winner = candidate
+                        cancel_others(winner)
+                        for update in buffers[winner]:
+                            yield update
+                    continue
+                else:
+                    content = "".join(update.delta for update in buffers[candidate])
+                    if schema is not None and self._matches_schema(content, schema):
+                        cancel_others(candidate)
+                        for update in buffers[candidate]:
+                            yield update
+                        return
+                    failures[candidate] = "no usable answer"
+                    if content.strip():
+                        unusable = buffers[candidate]
+
+                if len(failures) == len(tasks):
+                    # Let the workflow report and recover from an invalid structured answer.
+                    if unusable:
+                        for update in unusable:
+                            yield update
+                        return
+                    details = "; ".join(f"{name}: {reason}" for name, reason in failures.items())
+                    raise RuntimeError(f"All race models failed. {details}")
+        finally:
+            for task in tasks.values():
+                task.cancel()
+            await asyncio.gather(*tasks.values(), return_exceptions=True)
+
+    @staticmethod
+    def _matches_schema(content: str, schema: Any) -> bool:
+        try:
+            validate = getattr(schema, "model_validate_json", json.loads)
+            validate(content)
+        except (ValueError, TypeError):
+            return False
+        return True
+
+    async def _stream_model(
+        self,
+        messages: list[dict[str, str]],
+        model: str,
+        schema: Optional[Any] = None,
+        reasoning_effort: Optional[str] = None,
+        include_reasoning: bool = False,
+        first_response_timeout_seconds: float | None = None,
+    ) -> AsyncIterator[StreamUpdate]:
+        """Stream a single NVIDIA NIM model."""
+        target_model = model
         kwargs: dict[str, Any] = {
             "model": target_model,
             "messages": messages,
@@ -321,5 +434,25 @@ class LLMClient:
         }
         
         # This will raise openai.APIStatusError if auth or model is invalid
-        await self.openai_client.chat.completions.create(**kwargs)
-        return True
+        if not is_race_model(model):
+            await self.openai_client.chat.completions.create(**kwargs)
+            return True
+
+        # A race only needs one reachable model.
+        tasks = [
+            asyncio.create_task(self.openai_client.chat.completions.create(**{**kwargs, "model": candidate}))
+            for candidate in RACE_MODELS
+        ]
+        try:
+            error: Exception | None = None
+            for next_result in asyncio.as_completed(tasks):
+                try:
+                    await next_result
+                    return True
+                except Exception as exc:
+                    error = exc
+            raise error
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)

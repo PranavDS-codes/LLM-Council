@@ -11,7 +11,7 @@ const EMPTY_AGENT = (): AgentRegistryEntry => ({
   id: `agent-${crypto.randomUUID()}`,
   name: 'New Agent',
   personaInstruction: 'Describe this agent\'s distinct expertise, point of view, vocabulary, and priorities.',
-  model: 'openai/gpt-oss-20b',
+  model: 'auto',
 });
 
 export default function AgentsPage() {

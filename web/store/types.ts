@@ -23,7 +23,11 @@ export interface MetricData {
   usage: MetricUsage;
 }
 
-export type FollowUpModel = 'openai/gpt-oss-20b' | 'openai/gpt-oss-120b';
+export type FollowUpModel =
+  | 'auto'
+  | 'poolside/laguna-xs-2.1'
+  | 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning'
+  | 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 export type FollowUpMessageStatus = 'streaming' | 'completed' | 'stopped' | 'error';
 
 export interface FollowUpMessage {

@@ -95,9 +95,9 @@ test('mergePersistedCouncilState clears legacy provider settings but retains sav
   );
 
   assert.equal(merged.settings.apiKey, '');
-  assert.deepEqual(merged.settings.modelOverrides, { critic: 'openai/gpt-oss-120b' });
+  assert.deepEqual(merged.settings.modelOverrides, {});
   assert.equal(merged.sessions[0]?.query, 'Retain this history');
-  assert.equal(merged.agentRegistry[0]?.model, 'openai/gpt-oss-20b');
+  assert.equal(merged.agentRegistry[0]?.model, 'auto');
   assert.equal(merged.agentRegistry.length, 5);
 });
 
@@ -121,6 +121,14 @@ test('legacy sessions receive an empty persisted follow-up chat', () => {
   const merged = mergePersistedCouncilState({
     sessions: [{ id: 'legacy-chat', query: 'Keep history', finalizerText: 'Final report' }],
   }, currentState);
-  assert.equal(merged.sessions[0]?.followUpChat.selectedModel, 'openai/gpt-oss-20b');
+  assert.equal(merged.sessions[0]?.followUpChat.selectedModel, 'auto');
   assert.deepEqual(merged.sessions[0]?.followUpChat.messages, []);
+});
+
+test('saved agents pointing at a retired model move to auto', () => {
+  const merged = mergePersistedCouncilState({
+    agentRegistry: [{ id: 'saved', name: 'Saved', personaInstruction: 'Saved prompt', model: 'openai/gpt-oss-20b' }],
+  }, currentState);
+
+  assert.equal(merged.agentRegistry[0]?.model, 'auto');
 });

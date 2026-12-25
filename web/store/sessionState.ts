@@ -43,7 +43,7 @@ export function createSession(id: string, query: string, agents: Agent[]): Counc
     finalizerText: '',
     finalizerThinking: '',
     followUpChat: {
-      selectedModel: 'openai/gpt-oss-20b',
+      selectedModel: 'auto',
       messages: [],
     },
     issues: [],

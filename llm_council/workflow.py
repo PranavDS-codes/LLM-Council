@@ -188,7 +188,7 @@ class CouncilWorkflow:
         role: str,
         overrides: Optional[dict[str, str]],
     ) -> tuple[str, AsyncIterator[Any]]:
-        """Use one configured or default model; council phases never run a model race."""
+        """Use the configured model, or race the default pool when it is "auto"."""
         configured_model = self._configured_phase_model(role, overrides)
         model = configured_model or DEFAULT_MODEL_MAP[role]
         return model, client.stream_generate(
@@ -323,6 +323,8 @@ class CouncilWorkflow:
                             await generator_queue.put(("chunk", name, update.delta))
                         if update.usage is not None:
                             usage = update.usage
+                            # A race reports its winner on the terminal update.
+                            model = getattr(update, "model", None) or model
                     if not content.strip():
                         raise RuntimeError("The model completed without visible answer text. Try running this agent again.")
                     await generator_queue.put(("thinking_done", name, None))

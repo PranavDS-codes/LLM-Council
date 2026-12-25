@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+
+import httpx
+from openai import APIStatusError
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
@@ -162,6 +165,24 @@ class ServerTests(unittest.TestCase):
         response = self.client.post("/api/summon", json={"query": "Test", "selected_agents": []})
         self.assertEqual(response.headers["cache-control"], "no-cache, no-transform")
         self.assertEqual(response.headers["x-accel-buffering"], "no")
+
+
+
+class ProviderErrorTests(unittest.TestCase):
+    def test_model_errors_are_not_reported_as_missing_credentials(self):
+        response = httpx.Response(410, request=httpx.Request("POST", "https://nim.test"))
+        error = APIStatusError("gone", response=response, body={"detail": "The model has reached its end of life"})
+        client = TestClient(server.app)
+
+        for path, payload in (
+            ("/api/check-model", {"model_id": "vendor/retired", "api_key": "k"}),
+            ("/api/check-credentials", {"api_key": "k"}),
+        ):
+            with patch.object(server.LLMClient, "check_connection", side_effect=error):
+                result = client.post(path, json=payload)
+
+            self.assertEqual(result.status_code, 410)
+            self.assertEqual(result.json()["detail"], "The model has reached its end of life")
 
 
 if __name__ == "__main__":

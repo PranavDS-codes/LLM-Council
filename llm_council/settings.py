@@ -54,15 +54,30 @@ PERSONA: Final[dict[str, dict[str, str]]] = {
     },
 }
 
+# "auto" races every model in RACE_MODELS and keeps whichever answers first.
+AUTO_MODEL: Final = "auto"
+RACE_MODELS: Final[tuple[str, ...]] = (
+    "poolside/laguna-xs-2.1",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+)
+# Retired by NVIDIA; older browsers may still send these, so they race too.
+RETIRED_MODELS: Final[frozenset[str]] = frozenset({"openai/gpt-oss-20b", "openai/gpt-oss-120b"})
+
+
+def is_race_model(model: str | None) -> bool:
+    return not model or model == AUTO_MODEL or model in RETIRED_MODELS
+
+
 DEFAULT_MODEL_MAP: Final[dict[str, str]] = {
-    "generator_1": "openai/gpt-oss-20b",
-    "generator_2": "openai/gpt-oss-20b",
-    "generator_3": "openai/gpt-oss-20b",
-    "generator_4": "openai/gpt-oss-20b",
-    "generator_5": "openai/gpt-oss-20b",
-    "critic": "openai/gpt-oss-20b",
-    "architect": "openai/gpt-oss-20b",
-    "finalizer": "openai/gpt-oss-20b",
+    "generator_1": AUTO_MODEL,
+    "generator_2": AUTO_MODEL,
+    "generator_3": AUTO_MODEL,
+    "generator_4": AUTO_MODEL,
+    "generator_5": AUTO_MODEL,
+    "critic": AUTO_MODEL,
+    "architect": AUTO_MODEL,
+    "finalizer": AUTO_MODEL,
 }
 
 
